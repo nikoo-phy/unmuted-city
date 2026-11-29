@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1116">
+<meta name="description" content="The Unmuted City — 一场从坚尼地城走回此刻的双声道聆听体验。">
+<title>The Unmuted City · 声音漫游</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="audio.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="top">
+<a class="wordmark" id="home" href="index.html" aria-label="The Unmuted City，返回首页">The <span>Unmuted</span> City</a>
+<nav class="mode-nav" aria-label="聆听模式"><a href="map.html">自由点听</a><a id="explore-nav" href="#explore">探索模式</a><button id="guide" class="quiet" hidden>体验指南</button><button id="sound-toggle" class="quiet" aria-pressed="false" aria-label="静音" hidden>♪ <span>声音开启</span></button></nav>
+</header>
+<main id="main">
+<section id="mode-select" class="mode-select" aria-labelledby="site-title">
+  <p class="eyebrow">ENGL7512 · THE UNIVERSITY OF HONG KONG</p>
+  <h1 id="site-title" class="site-title" tabindex="-1">The <em>Unmuted</em> City</h1>
+  <p class="intro-sub">A sound map of Kennedy Town</p>
+  <div class="intro-rule" aria-hidden="true"></div>
+  <div class="mode-choices">
+    <div><a class="primary" href="map.html">自由点听 <span aria-hidden="true">↗</span></a><p>打开整张地图，自由播放 10 个声音点。</p></div>
+    <div><a class="primary" href="#explore">探索模式 <span aria-hidden="true">↗</span></a><p>跟着声音选择路线，找到只有你能听见的最后一站。</p></div>
+  </div>
+</section>
+<section id="welcome" class="welcome" aria-labelledby="hero-title" hidden>
+  <div class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">A LISTENING JOURNEY · KENNEDY TOWN</p>
+      <h2 id="hero-title" class="site-title" tabindex="-1">跟着声音走</h2>
+      <p class="intro-copy">戴上立体声耳机。选择你想跟随的声音，地图会逐站展开。</p>
+      <div class="hero-actions"><button id="enter" class="primary">开启现场聆听 <span aria-hidden="true">↗</span></button><button id="demo" class="text-button">无麦克风体验 <span aria-hidden="true">→</span></button></div>
+      <p id="mic-status" class="notice" role="status"></p>
+    </div>
+    <div class="field-info">
+      <p><span id="field-indicator" class="signal"></span><span id="field-status">现场声 · 待连接</span></p>
+      <canvas id="wave" role="img" aria-label="现场环境声波纹"></canvas>
+    </div>
+  </div>
+  <div class="bottom-band">
+    <div><span class="channel-letter">L</span><p><strong>音乐</strong><small>你的私人声道</small></p></div>
+    <div><span class="channel-letter">R</span><p><strong>环境声</strong><small>展厅与坚尼地城</small></p></div>
+    <div class="quiet-note"><span class="line-stack" aria-hidden="true">≋</span><p><strong>请戴上立体声耳机</strong><small>待机时，装置保持安静</small></p></div>
+  </div>
+</section>
+<section id="journey" class="journey" hidden aria-labelledby="journey-title">
+  <div class="journey-top">
+    <div><p class="eyebrow"><span class="dash"></span> THE LISTENING MAP</p><h2 id="journey-title" tabindex="-1">跟着声音走</h2></div>
+    <div class="audio-strip">
+      <button class="sound-button" id="source-play" aria-pressed="false">▶ <span>播放当前声音</span></button>
+      <label class="slider"><span>L · 音乐</span><input id="music-level" type="range" min="0" max="100" value="40"></label>
+      <label class="slider"><span>R · 环境</span><input id="environment-level" type="range" min="0" max="100" value="60"></label>
+    </div>
+  </div>
+  <p id="journey-status" class="sr" role="status"></p>
+  <div class="journey-grid">
+    <section class="map-pane" aria-label="声音探索地图">
+      <div class="map-header"><span><i class="signal"></i> <span id="map-title">KENNEDY TOWN</span></span><button id="restart" class="quiet">↺ 重新开始</button></div>
+      <div class="map-body" id="map-body">
+        <div class="map-image" id="map-image"></div>
+        <canvas id="route" aria-hidden="true"></canvas>
+        <div id="pins"></div>
+        <div class="map-compass" aria-hidden="true">N<br>↑</div>
+      </div>
+      <div class="map-footer"><span id="route-history"></span><small id="map-credit">底图 © AMap / 高德</small></div>
+    </section>
+    <section id="story" class="story" aria-label="当前聆听点"></section>
+  </div>
+</section>
+<footer><span>The Unmuted City · ENGL7512</span><span>KENNEDY TOWN, HONG KONG</span></footer>
+</main>
+<dialog id="instructions" aria-labelledby="instructions-title"><div class="dialog-inner"><h2 id="instructions-title">怎么听</h2><button id="close-guide" class="icon-button" aria-label="关闭">×</button><ol><li>戴上耳机，把音量调到舒适的水平。</li><li>试听出口，再选择想跟随的声音。</li><li>到最后一站，可以摘下音乐那一耳，或把音乐调低。</li></ol><p class="muted">开启现场聆听需要麦克风权限。请先戴好耳机，避免设备扬声器回授。现场收音只在本机播放，保存录音需另行操作。</p></div></dialog>
+<audio id="archive-player" hidden></audio>
+</body>
+</html>

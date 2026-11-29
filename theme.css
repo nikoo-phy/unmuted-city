@@ -1,0 +1,24 @@
+:root {
+  color-scheme: dark;
+  --ink: #0b1116;
+  --ink-soft: #141d24;
+  --paper: #ece3d2;
+  --paper-dim: #a9a596;
+  --ember: #d97245;
+  --sea: #8fbcb8;
+  --line: rgba(236, 227, 210, .22);
+  --serif: Georgia, "Times New Roman", "Songti SC", serif;
+  --sans: "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.mode-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 15px;
+  font: 11px/1.4 var(--sans);
+  letter-spacing: .04em;
+}
+.mode-nav a { color: var(--paper-dim); text-decoration: none; }
+.mode-nav a:hover, .mode-nav a[aria-current] { color: var(--ember); }
+.mode-nav a:focus-visible, .mode-nav button:focus-visible { outline: 1px solid var(--ember); outline-offset: 4px; }
