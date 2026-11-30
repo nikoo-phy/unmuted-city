@@ -7,9 +7,10 @@
     davis: 'davis', smithfield: 'smithfield', winstons: 'winstons', waterfrontOld: 'waterfront-original'
   };
   // Add original recordings to assets/audio using the filenames above.
+  const musicGain = 2.35;
   const audio = {
     context: null, stream: null, source: null, playing: null, sequence: 0, cache: {},
-    muted: false, audible: false, musicLevel: .4, environmentLevel: .6
+    muted: false, audible: false, musicLevel: .88, environmentLevel: .13
   };
 
   audio.start = async function () {
@@ -20,17 +21,29 @@
       const ctx = this.context = new Context();
       this.left = ctx.createGain();
       this.right = ctx.createGain();
-      this.left.gain.value = this.musicLevel * .55;
+      for (const bus of [this.left, this.right]) {
+        bus.channelCount = 1;
+        bus.channelCountMode = 'explicit';
+        bus.channelInterpretation = 'speakers';
+      }
+      this.left.gain.value = this.musicLevel * musicGain;
       this.right.gain.value = this.environmentLevel * .70;
       this.liveGain = ctx.createGain();
       this.liveGain.gain.value = 0;
       this.master = ctx.createGain();
+      this.master.channelCount = 2;
+      this.master.channelCountMode = 'explicit';
+      this.master.channelInterpretation = 'discrete';
       this.master.gain.value = this.audible && !this.muted ? .7 : 0;
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 512;
       this.samples = new Float32Array(this.analyser.fftSize);
+      this.openingAnalyser = ctx.createAnalyser();
+      this.openingAnalyser.fftSize = 512;
+      this.openingSamples = new Float32Array(this.openingAnalyser.fftSize);
 
-      const stereo = ctx.createChannelMerger(2);
+      const stereo = this.stereo = ctx.createChannelMerger(2);
+      if (ctx.destination.maxChannelCount >= 2) ctx.destination.channelCount = 2;
       this.left.connect(stereo, 0, 0);
       this.right.connect(stereo, 0, 1);
       this.liveGain.connect(this.right);
@@ -39,6 +52,7 @@
       music.buffer = makeMusic(ctx);
       music.loop = true;
       music.connect(this.left);
+      music.connect(this.openingAnalyser);
       music.start();
       this.levels();
     }
@@ -48,10 +62,11 @@
   audio.connectMic = async function () {
     if (this.stream?.getAudioTracks().some(track => track.readyState === 'live')) return this.stream;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone unavailable');
+    const context = this.context;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
     });
-    if (!this.context || this.context.state === 'closed') {
+    if (this.context !== context || !context || context.state === 'closed') {
       stream.getTracks().forEach(track => track.stop());
       throw new Error('Session ended');
     }
@@ -59,16 +74,78 @@
     this.micNode?.disconnect();
     this.micNode = this.context.createMediaStreamSource(stream);
     this.micNode.connect(this.analyser);
+    this.micNode.connect(this.openingAnalyser);
     this.micNode.connect(this.liveGain);
     return stream;
+  };
+
+  audio.startDemoWaveform = async function () {
+    const context = this.context;
+    const { buffer } = await this.bufferFor('room');
+    if (!context || this.context !== context) return;
+    this.stopDemoWaveform();
+    const source = this.demoWaveform = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(this.openingAnalyser);
+    source.start();
+  };
+
+  audio.stopDemoWaveform = function () {
+    if (!this.demoWaveform) return;
+    this.demoWaveform.stop();
+    this.demoWaveform.disconnect();
+    this.demoWaveform = null;
   };
 
   audio.levels = function () {
     if (!this.context) return;
     const now = this.context.currentTime;
-    this.left.gain.setTargetAtTime(this.musicLevel * .55, now, .05);
-    this.right.gain.setTargetAtTime(this.environmentLevel * .70, now, .05);
+    this.left.gain.setTargetAtTime(this.checking ? 0 : this.musicLevel * musicGain, now, .05);
+    this.right.gain.setTargetAtTime(this.checking ? 0 : this.environmentLevel * .70, now, .05);
     this.master.gain.setTargetAtTime(this.audible && !this.muted ? .7 : 0, now, .03);
+  };
+
+  audio.checkStereo = async function (onStep) {
+    if (this.checking) return;
+    await this.start();
+    const context = this.context;
+    this.checking = true;
+    this.levels();
+    try {
+      for (const [channel, label] of ['Left ear', 'Right ear'].entries()) {
+        if (this.context !== context) break;
+        onStep(label);
+        await new Promise(resolve => {
+          const tone = context.createOscillator();
+          const level = context.createGain();
+          const now = context.currentTime + .14;
+          level.gain.value = 0;
+          level.gain.setValueAtTime(0, now);
+          level.gain.linearRampToValueAtTime(.13, now + .05);
+          level.gain.setValueAtTime(.13, now + .42);
+          level.gain.linearRampToValueAtTime(0, now + .63);
+          tone.frequency.value = channel === 0 ? 440 : 660;
+          tone.connect(level).connect(this.stereo, 0, channel);
+          const finish = () => {
+            clearTimeout(timeout);
+            tone.onended = null;
+            tone.disconnect();
+            level.disconnect();
+            resolve();
+          };
+          const timeout = setTimeout(finish, 3000);
+          tone.onended = finish;
+          tone.start(now);
+          tone.stop(now + .64);
+        });
+      }
+    } finally {
+      if (this.context === context) {
+        this.checking = false;
+        this.levels();
+      }
+    }
   };
 
   audio.stop = function () {
@@ -86,7 +163,9 @@
 
   audio.reset = function () {
     this.audible = false;
+    this.checking = false;
     this.stop();
+    this.stopDemoWaveform();
     this.stream?.getTracks().forEach(track => track.stop());
     this.stream = null;
     this.music?.stop();

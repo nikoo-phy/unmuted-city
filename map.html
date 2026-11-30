@@ -142,7 +142,7 @@
     <h1>The <span>Unmuted</span> City</h1>
     <p>Kennedy Town · A Listening Map</p>
   </header>
-  <nav class="mode-nav legacy-nav" aria-label="Listening modes"><a href="index.html">首页</a><a href="map.html" aria-current="page">自由点听</a><a href="index.html#explore">探索模式 ↗</a></nav>
+  <nav class="mode-nav legacy-nav" aria-label="Listening modes"><a href="index.html">Home</a><a href="map.html" aria-current="page">Open Map</a><a href="index.html#explore">Explore ↗</a></nav>
   <div class="coord"><b>22.28° N / 114.13° E</b>Kennedy Town, Hong Kong Island</div>
 
   <nav class="index">
@@ -301,23 +301,33 @@ const playBtn=document.getElementById('playBtn');
 const vol=document.getElementById('vol');
 const canvas=document.getElementById('wave');
 const wctx=canvas.getContext('2d');
-let actx=null, srcNode=null, analyser=null, panner=null, gainNode=null;
+let actx=null, srcNode=null, analyser=null, earGains=null, gainNode=null;
 let playing=false, lastEar='right', currentId=null, buffers={};
 
 function setStatus(t){ document.getElementById('pStatus').textContent=t; }
-function setEar(e){ lastEar=e; if(panner) panner.pan.value=e==='left'?-1:1; }
+function setEar(e){
+  lastEar=e;
+  earGains?.forEach((gain,index)=>gain.gain.setTargetAtTime(index===(e==='left'?0:1)?1:0,actx.currentTime,.02));
+}
 function ensureAudio(){
   if(actx) return true;
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC){ setStatus('Audio not supported in this browser'); return false; }
   actx=new AC();
   analyser=actx.createAnalyser(); analyser.fftSize=256;
-  panner=actx.createStereoPanner?actx.createStereoPanner():null;
   gainNode=actx.createGain(); gainNode.gain.value=Number(vol.value)/100;
-  analyser.connect(panner||gainNode);
-  if(panner) panner.connect(gainNode);
-  gainNode.connect(actx.destination);
-  setEar(lastEar);
+  gainNode.channelCount=1;
+  gainNode.channelCountMode='explicit';
+  const output=actx.createChannelMerger(2);
+  if(actx.destination.maxChannelCount>=2) actx.destination.channelCount=2;
+  analyser.connect(gainNode);
+  earGains=['left','right'].map((ear,index)=>{
+    const gain=actx.createGain();
+    gain.gain.value=ear===lastEar?1:0;
+    gainNode.connect(gain).connect(output,0,index);
+    return gain;
+  });
+  output.connect(actx.destination);
   return true;
 }
 function readyStatus(scene){

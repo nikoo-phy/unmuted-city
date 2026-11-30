@@ -4,28 +4,32 @@
   const $ = id => document.getElementById(id);
   const audio = window.cityAudio;
   const places = {
-    tram: { name: '坚尼地城电车总站', en: 'TRAM TERMINUS', x: 20, y: 48, prompt: '先听一遍。等最响的声音过去，再决定往哪走。', description: '留意声音什么时候靠近，什么时候从身边经过。', position: '50% 55%' },
-    terminus: { name: '坚尼地城巴士总站', en: 'BUS TERMINUS', x: 70, y: 21, prompt: '你跟着一个还在移动的声音到了这里。', description: '留意一下停顿。你听到的是离开的声音，还是在等待的声音？' },
-    garden: { name: '吉席街花园', en: 'CATCHICK STREET GARDEN', x: 24, y: 38, prompt: '你转进了花园。', description: '把注意力移到比较轻的声音上。街道还留在你听到的声音里吗？' },
-    waterfront: { name: '卑路乍湾海滨', en: 'BELCHER BAY PROMENADE', x: 81, y: 10, prompt: '沿着一个起伏的声音走到了海边。', description: '试着分别听最远和最近的声音。哪一层声音更容易抓住你的注意力？' },
-    marketStall: { name: '士美非路熟食中心 · 档口', en: 'SMITHFIELD MARKET · STALLS', x: 72, y: 75, prompt: '这些短促的声音把你带到了档口。', description: '留意重复的动作。仅靠这些声音，你能想象这里正在进行怎样的工作吗？' },
-    marketHall: { name: '士美非路熟食中心 · 用餐区', en: 'SMITHFIELD MARKET · DINING HALL', x: 77, y: 67, prompt: '你跟着零碎的动静走进了用餐区。', description: '试着在房间的底声里找一个特别清楚的瞬间。它给了你什么线索？' }
+    tram: { name: 'Kennedy Town Tram Terminus', en: 'CATCHICK STREET', x: 20, y: 48, description: 'At the western end of Hong Kong’s tramway, double-decker trams finish their run on Catchick Street. The bell, the curve of the rails and the pause at the platform are part of the neighbourhood’s daily rhythm.', position: '50% 55%' },
+    terminus: { name: 'Kennedy Town Bus Terminus', en: 'SHING SAI ROAD', x: 70, y: 21, description: 'Near the waterfront, buses arrive, wait and set off again. For people coming home or changing routes, the terminus is both the end of one journey and the start of another.' },
+    garden: { name: 'Catchick Street Garden', en: 'CATCHICK STREET', x: 24, y: 38, description: 'The playground and its small patch of greenery sit close to the tram terminus and surrounding apartment blocks. Street traffic is still within earshot, even inside the garden.' },
+    waterfront: { name: 'Belcher Bay Promenade', en: 'KENNEDY TOWN WATERFRONT', x: 81, y: 10, description: 'People stop along the harbour to sit, walk and look across the water. The open waterfront brings wind, waves and passing vessels into earshot of a dense residential neighbourhood.' },
+    marketStall: { name: 'Smithfield Market: Stalls', en: 'COOKED FOOD CENTRE', x: 72, y: 75, description: 'At the cooked food stalls, the work of making a meal is on display. Chopping boards, fans and orders called across a counter mark the pace of a busy service.' },
+    marketHall: { name: 'Smithfield Market: Dining Hall', en: 'COOKED FOOD CENTRE', x: 77, y: 67, description: 'Beyond the stalls, the dining hall is a place to sit down and eat. Bowls, moving chairs and conversations mingle in a room shared by diners.' }
   };
   const options = {
-    tram: [['terminus', '跟着还在移动的声音'], ['garden', '等最响的一声过去']],
-    terminus: [['waterfront', '追随一个起伏的声音'], ['marketStall', '跟上短促、重复的节奏']],
-    garden: [['waterfront', '再走向开阔一点的地方'], ['marketHall', '走向那些零碎的动静']]
+    tram: ['terminus', 'garden'],
+    terminus: ['waterfront', 'marketStall'],
+    garden: ['waterfront', 'marketHall']
   };
   const zones = [
-    { name: '入口', x: 28, y: 71 },
-    { name: '装置台', x: 47, y: 46 },
-    { name: '弧幕旁', x: 68, y: 29 },
-    { name: '其他位置', x: 69, y: 70 }
+    { id: 'entrance', name: 'Entrance', x: 17, y: 75 },
+    { id: 'table', name: 'Listening table', x: 53, y: 57 },
+    { id: 'screen', name: 'Screen', x: 74, y: 31 },
+    { id: 'other', name: 'Elsewhere', x: 82, y: 79 }
   ];
+  const legacyZoneIds = { '入口': 'entrance', '装置台': 'table', '弧幕旁': 'screen', '其他位置': 'other' };
   const blank = { x: 52, y: 82 };
   const state = { stage: 'welcome', mode: null, path: [], current: null, previewed: new Set(), request: 0, activeZone: null, attempt: 0 };
-  let archiveURL, draftURL, draft, recorder, recordTimer, endingTimer, dbPromise;
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let archiveURL, archivePlayingId, draftURL, draft, recorder, recordTimer, endingTimer, dbPromise;
+  const initialMusic = .88;
+  const initialSurroundings = .13;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const waveState = { time: 0, sampledAt: 0, energy: 0, target: 0, phase: 0, canvas: null };
 
   function element(tag, className, content) {
     const node = document.createElement(tag);
@@ -61,7 +65,7 @@
     const playing = Boolean(audio.playing);
     $('source-play').setAttribute('aria-pressed', String(playing));
     $('source-play').firstChild.nodeValue = playing ? '■ ' : '▶ ';
-    $('source-play').querySelector('span').textContent = playing ? '停止当前声音' : '播放当前声音';
+    $('source-play').querySelector('span').textContent = playing ? 'Stop sound' : 'Play sound';
   }
 
   async function play(id, duration, onDone) {
@@ -77,7 +81,7 @@
       paintPlayer();
       return result;
     } catch {
-      if (state.request === request) notify('声音无法播放。请检查浏览器的音频设置。');
+      if (state.request === request) notify('The sound could not play. Check your browser’s audio settings.');
     }
   }
 
@@ -86,29 +90,25 @@
     const attempt = ++state.attempt;
     $('enter').disabled = true;
     $('demo').disabled = true;
-    micStatus.textContent = mode === 'live' ? '等待麦克风权限…' : '';
+    micStatus.textContent = '';
     try {
+      audio.audible = true;
       await audio.start();
-      if (mode === 'live') await audio.connectMic();
+      if (mode === 'live') {
+        try { await audio.connectMic(); }
+        catch { mode = 'demo'; }
+      }
+      if (state.attempt !== attempt) return;
+      if (mode === 'demo') await audio.startDemoWaveform();
       if (state.attempt !== attempt) return;
       state.mode = mode;
-      if (mode === 'live') {
-        state.stage = 'standby';
-        $('field-status').textContent = '现场声 · 实时';
-        $('field-indicator').classList.add('on');
-        micStatus.textContent = '现在只显示现场波纹。戴好耳机以后，再开启聆听。';
-        setEntryLabel('戴好耳机，开始聆听', '→');
-      } else {
-        $('field-status').textContent = '现场声 · 模拟演示';
-        await activateHeadphones();
-      }
+      state.stage = 'headphones';
+      setEntryLabel('Open the map', '→');
       $('demo').hidden = true;
     } catch {
       if (state.attempt !== attempt) return;
       audio.reset();
-      micStatus.textContent = mode === 'live'
-        ? '麦克风未连接。可检查浏览器权限后重试，或使用无麦克风体验。'
-        : '当前浏览器无法启动声音，请检查音频设置。';
+      micStatus.textContent = 'Audio could not start. Check your browser’s sound settings and try again.';
     } finally {
       if (state.attempt === attempt) {
         $('enter').disabled = false;
@@ -117,23 +117,14 @@
     }
   }
 
-  async function activateHeadphones() {
-    state.stage = 'headphones';
-    audio.audible = true;
-    audio.levels();
-    $('mic-status').textContent = state.mode === 'live' ? '左耳是音乐。右耳是这个房间。' : '左耳是音乐。右耳是模拟房间音。';
-    setEntryLabel('开始地图探索', '→');
-    await play('live');
-  }
-
   $('enter').addEventListener('click', () => {
     if (state.stage === 'headphones') {
+      audio.stopDemoWaveform();
       $('welcome').hidden = true;
       $('journey').hidden = false;
       visit('tram');
       $('journey-title').focus();
-    } else if (state.stage === 'standby') activateHeadphones();
-    else listenAtWelcome('live');
+    } else listenAtWelcome('live');
   });
   $('demo').addEventListener('click', () => listenAtWelcome('demo'));
   $('guide').addEventListener('click', () => $('instructions').showModal());
@@ -146,16 +137,18 @@
   }
 
   $('music-level').addEventListener('input', event => setMusic(Number(event.target.value) / 100));
-  $('environment-level').addEventListener('input', event => {
-    audio.environmentLevel = Number(event.target.value) / 100;
+  function setSurroundings(level) {
+    audio.environmentLevel = level;
+    $('environment-level').value = level * 100;
     audio.levels();
-  });
+  }
+  $('environment-level').addEventListener('input', event => setSurroundings(Number(event.target.value) / 100));
   $('sound-toggle').addEventListener('click', () => {
     audio.muted = !audio.muted;
     $('archive-player').muted = audio.muted;
     $('sound-toggle').setAttribute('aria-pressed', String(audio.muted));
-    $('sound-toggle').setAttribute('aria-label', audio.muted ? '取消静音' : '静音');
-    $('sound-toggle').querySelector('span').textContent = audio.muted ? '已静音' : '声音开启';
+    $('sound-toggle').setAttribute('aria-label', audio.muted ? 'Unmute' : 'Mute');
+    $('sound-toggle').querySelector('span').textContent = audio.muted ? 'Muted' : 'Sound on';
     audio.levels();
   });
   $('source-play').addEventListener('click', () => {
@@ -163,18 +156,39 @@
     else if (state.stage === 'map') play(state.current);
     else if (state.stage === 'question' || state.stage === 'final') play('live');
   });
+  $('stereo-test').addEventListener('click', async event => {
+    const trigger = event.currentTarget;
+    const status = $('stereo-status');
+    if (audio.muted) {
+      status.hidden = false;
+      status.textContent = 'Turn sound on to test your headphones.';
+      return;
+    }
+    const attempt = state.attempt;
+    trigger.disabled = true;
+    status.hidden = false;
+    try {
+      await audio.checkStereo(ear => { status.textContent = 'Playing: ' + ear; });
+      if (attempt === state.attempt) status.textContent = 'If both tones played in both ears, check that mono audio is off on your device.';
+    } catch {
+      if (attempt === state.attempt) status.textContent = 'The headphone test could not play.';
+    } finally {
+      if (attempt === state.attempt && !['ending', 'archive'].includes(state.stage)) trigger.disabled = false;
+    }
+  });
 
   function visit(id) {
     state.stage = 'map';
     state.current = id;
     state.path.push(id);
     state.previewed.clear();
+    $('stereo-guide').hidden = false;
     renderMap();
     renderPlace();
     play(id).then(result => {
       if (!result || state.current !== id || state.stage !== 'map') return;
       const label = $('story').querySelector('.source-label');
-      if (label) label.textContent = result.authentic ? '实地录音 · R 声道' : '声音示意 · R 声道';
+      if (label) label.textContent = result.authentic ? 'Field recording · Right channel' : 'Demo soundscape · Right channel';
     });
   }
 
@@ -202,74 +216,80 @@
   function renderPlace() {
     const id = state.current;
     const place = places[id];
-    const { body, title } = storyFrame({ kicker: place.en, heading: place.name, photo: id, position: place.position, copy: place.description, effect: place.prompt });
-    body.append(element('small', 'source-label', '声音示意 · R 声道'));
-    body.append(element('h4', '', options[id] ? '下一站，跟着哪一段声音？' : '下一站只剩一个声音'));
+    const { body, title } = storyFrame({ kicker: place.en, heading: place.name, photo: id, position: place.position, copy: place.description });
+    body.append(element('small', 'source-label', 'Demo soundscape · Right channel'));
+    if (!options[id]) {
+      body.append(
+        element('h4', '', 'One sound remains'),
+        element('p', 'story-copy', 'This time, you’re locating a sound rather than choosing a route. Listen to the clip, then tap the highlighted point you think it comes from.'),
+        button('Listen to the final sound', 'primary final-clip', askLocation)
+      );
+      title.focus({ preventScroll: true });
+      return;
+    }
+    body.append(element('h4', '', 'Which sound will you follow?'));
     const list = element('div', 'options');
-    const status = element('p', 'prompt-status');
-    status.setAttribute('role', 'status');
-    (options[id] || [['live', '地图边缘传来一个声音']]).forEach(([target, hint], index) => {
+    options[id].forEach((target, index) => {
+      const letter = String.fromCharCode(65 + index);
       const row = element('div', 'option');
       const preview = button('', 'preview', async () => {
-        const result = await play(target, target === 'live' ? null : 3, () => preview.classList.remove('here'));
+        const result = await play(target, 3, () => preview.classList.remove('here'));
         if (!result || state.stage !== 'map' || state.current !== id) return;
         state.previewed.add(target);
         choose.disabled = false;
         for (const node of list.querySelectorAll('.preview')) node.classList.toggle('here', node === preview && audio.playing === target);
-        status.textContent = hint;
       });
-      const label = target === 'live' ? '试听最后一个声音' : '试听声音 ' + String.fromCharCode(65 + index);
-      const shortcut = element('span', 'letter', String.fromCharCode(65 + index));
+      const shortcut = element('span', 'letter', letter);
       shortcut.setAttribute('aria-hidden', 'true');
-      preview.append(shortcut, element('span', '', label));
-      const choose = button(target === 'live' ? '辨认位置 →' : '跟随 →', 'secondary', () => {
-        if (target === 'live') askLocation();
-        else visit(target);
-      });
+      preview.append(shortcut, element('span', '', 'Preview sound ' + letter));
+      const choose = button('Follow →', 'secondary', () => visit(target));
       choose.disabled = !state.previewed.has(target);
-      choose.setAttribute('aria-label', target === 'live' ? '开始辨认位置' : '跟随声音 ' + String.fromCharCode(65 + index));
+      choose.setAttribute('aria-label', 'Follow sound ' + letter);
       row.append(preview, choose);
       list.append(row);
     });
-    body.append(list, status);
+    body.append(list);
     if (state.path.length > 1) title.focus({ preventScroll: true });
   }
 
   function askLocation() {
     state.stage = 'question';
+    $('mix-tip').hidden = true;
     renderMap();
     const { body, title } = storyFrame({
-      kicker: 'THE FINAL SOUND', heading: '这个声音从哪里来？',
-      copy: '先听耳机里的声音。把播放音乐的左耳摘下一会儿，或把音乐调低。',
-      effect: '刚才耳机里的声音，有没有同时出现在你身边？'
+      kicker: 'THE FINAL SOUND', heading: 'Where is this sound coming from?',
+      copy: 'Listen for a clue about the space. When you’re ready, tap one of the three highlighted pins on the map.'
     });
-    if (state.mode === 'demo' || !audio.stream?.active) {
-      const letter = element('small', 'source-label', '演示模式：这里用模拟房间音代替实时收音。');
-      body.append(letter);
-    }
     const actions = element('div', 'story-actions');
     actions.append(
-      button('调低音乐，再听一次', 'secondary', () => { setMusic(.06); play('live'); }),
-      button('暂时关闭音乐', 'text-button', () => { setMusic(0); notify('音乐已暂停。请听环境声。'); })
+      button('Lower music and listen again', 'secondary', () => {
+        setMusic(.06);
+        setSurroundings(Math.max(audio.environmentLevel, .6));
+        play('live');
+      })
     );
-    const answers = element('div', 'options');
     const status = element('p', 'prompt-status');
     status.id = 'answer-hint';
     status.setAttribute('role', 'status');
-    for (const id of ['tram', state.current, 'unknown']) {
-      const label = id === 'unknown' ? '地图边缘的无名点' : places[id].name;
-      answers.append(button(label, 'secondary', () => chooseLocation(id)));
+    body.append(actions, status);
+    if (matchMedia('(max-width: 680px)').matches) {
+      const firstPin = $('pins').querySelector('.guess-pin');
+      firstPin?.focus({ preventScroll: true });
+      $('map-body').scrollIntoView({ block: 'nearest' });
+    } else {
+      title.focus({ preventScroll: true });
     }
-    body.append(actions, element('h4', '', '你觉得它在哪里？'), answers,
-      button('我还不确定，揭晓位置', 'text-button', reveal), status);
-    title.focus({ preventScroll: true });
+    setSurroundings(Math.max(audio.environmentLevel, .38));
     play('live');
   }
 
-  function chooseLocation(id) {
+  function chooseLocation(id, pin) {
     if (id === 'unknown') reveal();
     else {
-      $('answer-hint').textContent = '再听一次。这一站可能比地图上已经出现的地方更近。';
+      pin.classList.add('tried');
+      pin.setAttribute('aria-label', pin.textContent + ': ' + places[id].name + ', already tried');
+      $('route-history').textContent = 'Try another highlighted pin';
+      $('answer-hint').textContent = 'Try another pin. Can you match anything you hear to what’s around you?';
       play('live');
     }
   }
@@ -278,12 +298,14 @@
     state.stage = 'final';
     renderMap();
     const { body, title } = storyFrame({
-      kicker: 'YOU ARE HERE', heading: '你到了。这里就是最后一站。',
-      copy: state.mode === 'live' && audio.stream?.active ? '最后一个声音来自你现在所在的房间。' : '最后一站指向你所在的房间。这次用模拟声音演示了耳机里的部分。',
-      effect: '摘下剩下的一耳。给这个房间五秒钟。'
+      kicker: 'YOU ARE HERE', heading: 'The last stop is here.',
+      copy: state.mode === 'live' && audio.stream?.active
+        ? 'That sound came from the room you’re in. It was part of the opening waveform, too.'
+        : 'In the full experience, this final sound comes from the room you’re in. The demo uses a simulated room sound.',
+      effect: 'Take off your headphones. Give this room five seconds.'
     });
     const actions = element('div', 'story-actions');
-    actions.append(button('我摘下了，开始聆听', 'primary', startEnding));
+    actions.append(button('Listen for five seconds', 'primary', startEnding));
     body.append(roomWave(), actions);
     title.focus({ preventScroll: true });
   }
@@ -294,9 +316,10 @@
     setMusic(0);
     stopSource();
     $('source-play').disabled = true;
+    $('stereo-test').disabled = true;
     $('music-level').disabled = true;
     $('environment-level').disabled = true;
-    const { body, title } = storyFrame({ kicker: 'HERE, NOW', heading: '听这个房间。', copy: '留意一个刚才没有注意到的声音。' });
+    const { body, title } = storyFrame({ kicker: 'HERE, NOW', heading: 'Listen to this room.', copy: 'Notice one sound you missed a moment ago.' });
     const count = element('p', 'ending-count', '00:05');
     const actions = element('div', 'story-actions');
     actions.append(count);
@@ -331,28 +354,38 @@
   function renderMap() {
     const inRoom = ['final', 'ending', 'archive'].includes(state.stage);
     $('map-body').classList.toggle('room-map', inRoom);
-    $('map-title').textContent = inRoom ? 'HERE, NOW · 展览现场' : 'KENNEDY TOWN';
-    $('map-credit').textContent = inRoom ? '展厅示意图' : '底图 © AMap / 高德';
-    $('route-history').textContent = inRoom ? '选择区域，聆听留下的声音' : '已探索 ' + state.path.length + ' 站';
+    const mapImage = $('map-image');
+    if (inRoom) {
+      mapImage.setAttribute('role', 'img');
+      mapImage.setAttribute('aria-label', 'Installation concept showing a curved street projection and the listening table');
+    } else {
+      mapImage.removeAttribute('role');
+      mapImage.removeAttribute('aria-label');
+    }
+    const guessing = state.stage === 'question';
+    $('map-title').textContent = inRoom ? 'HERE, NOW' : 'KENNEDY TOWN';
+    $('map-credit').textContent = inRoom ? 'Installation concept image' : 'Map © AMap';
+    $('route-history').textContent = guessing ? 'Tap a highlighted pin' : state.stage === 'archive'
+      ? 'Choose an area to hear recordings' : inRoom ? 'The installation' : 'Stops explored: ' + state.path.length;
     const marks = $('pins');
     marks.replaceChildren();
     if (inRoom) {
-      for (const zone of zones) {
+      for (const zone of state.stage === 'archive' ? zones : []) {
         const marker = button(zone.name, 'pin', () => {
           if (state.stage === 'archive') {
-            state.activeZone = state.activeZone === zone.name ? null : zone.name;
-            $('archive-zone').value = zone.name;
+            state.activeZone = state.activeZone === zone.id ? null : zone.id;
+            $('archive-zone').value = zone.id;
             renderClips();
           }
         });
         marker.style.left = zone.x + '%';
         marker.style.top = zone.y + '%';
-        marker.disabled = state.stage !== 'archive';
         marks.append(marker);
       }
     } else {
       const found = state.path.map(id => places[id]);
       const masks = found.map(loc => 'radial-gradient(ellipse 29% 26% at ' + loc.x + '% ' + loc.y + '%, #000 3%, #000 27%, #0007 62%, transparent 100%)');
+      if (guessing) masks.push('radial-gradient(ellipse 12% 14% at 52% 82%, #0009, transparent 100%)');
       for (let i = 1; i < found.length; i++) {
         for (let step = 1; step < 5; step++) {
           const x = found[i - 1].x + (found[i].x - found[i - 1].x) * step / 5;
@@ -360,21 +393,25 @@
           masks.push('radial-gradient(ellipse 11% 10% at ' + x + '% ' + y + '%, #000b, transparent 100%)');
         }
       }
-      $('map-image').style.maskImage = masks.join(',');
+      mapImage.style.maskImage = masks.join(',');
       found.forEach((loc, index) => {
         const id = state.path[index];
-        const marker = button(String(index + 1).padStart(2, '0'), 'pin' + (id === state.current ? ' current' : ''), () => {
+        const candidate = guessing && (index === 0 || index === found.length - 1);
+        const className = 'pin' + (candidate ? ' guess-pin' : !guessing && id === state.current ? ' current' : '');
+        const label = candidate ? (index === 0 ? 'A' : 'C') : String(index + 1).padStart(2, '0');
+        const marker = button(label, className, event => {
           if (state.stage === 'map') play(id);
-          else if (state.stage === 'question') chooseLocation(id);
+          else if (candidate) chooseLocation(id, event.currentTarget);
         });
-        marker.setAttribute('aria-label', loc.name);
+        marker.disabled = guessing && !candidate;
+        marker.setAttribute('aria-label', candidate ? label + ': ' + loc.name : loc.name);
         marker.style.left = loc.x + '%';
         marker.style.top = loc.y + '%';
         marks.append(marker);
       });
-      if (state.stage === 'question') {
-        const marker = button('?', 'pin unknown', () => chooseLocation('unknown'));
-        marker.setAttribute('aria-label', '地图边缘的无名点');
+      if (guessing) {
+        const marker = button('B', 'pin guess-pin', () => chooseLocation('unknown'));
+        marker.setAttribute('aria-label', 'B: Unnamed point');
         marker.style.left = blank.x + '%';
         marker.style.top = blank.y + '%';
         marks.append(marker);
@@ -390,7 +427,6 @@
     ctx.clearRect(0, 0, w, h);
     if (['final', 'ending', 'archive'].includes(state.stage)) return;
     const points = state.path.map(id => places[id]);
-    if (state.stage === 'question') points.push(blank);
     ctx.beginPath();
     ctx.strokeStyle = '#d97245';
     ctx.shadowColor = '#d97245';
@@ -411,7 +447,7 @@
     const canvas = element('canvas', 'room-wave');
     canvas.id = 'room-wave';
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', state.mode === 'live' ? '现场声音波纹' : '现场声音波纹示意');
+    canvas.setAttribute('aria-label', state.mode === 'live' ? 'Room sound waveform' : 'Room sound waveform, demo');
     return canvas;
   }
 
@@ -423,8 +459,29 @@
     if (!sized) return;
     const { ctx, w, h } = sized;
     ctx.clearRect(0, 0, w, h);
-    const active = audio.stream?.active && audio.analyser;
-    if (active) audio.analyser.getFloatTimeDomainData(audio.samples);
+    const opening = canvas.id === 'wave';
+    const analyser = opening ? audio.openingAnalyser : audio.analyser;
+    const samples = opening ? audio.openingSamples : audio.samples;
+    const active = audio.context?.state === 'running' && analyser && (opening || audio.stream?.active);
+    if (waveState.canvas !== canvas) {
+      Object.assign(waveState, { canvas, time, sampledAt: 0, energy: 0, target: 0, phase: 0 });
+    }
+    const elapsed = Math.min(Math.max(0, time - waveState.time), 60);
+    waveState.time = time;
+    if (time - waveState.sampledAt > 100) {
+      waveState.sampledAt = time;
+      if (active) {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) sum += sample * sample;
+        waveState.target = Math.min(1, Math.sqrt(sum / samples.length) * (opening ? 8 : 12));
+      } else {
+        waveState.target = 0;
+      }
+    }
+    const response = waveState.target > waveState.energy ? 460 : 950;
+    waveState.energy += (waveState.target - waveState.energy) * (1 - Math.exp(-elapsed / response));
+    if (!reduceMotion.matches && active) waveState.phase += elapsed * .00062;
     ctx.lineWidth = 1;
     ctx.strokeStyle = '#ece3d238';
     ctx.beginPath();
@@ -435,13 +492,13 @@
       ctx.beginPath();
       ctx.strokeStyle = ['#d97245', '#8fbcb8b0', '#ece3d277'][layer];
       ctx.shadowColor = '#d9724580';
-      ctx.shadowBlur = 8 - layer * 2;
+      ctx.shadowBlur = 5 - layer;
       for (let i = 0; i <= 220; i++) {
         const p = i / 220;
-        const shape = Math.sin(Math.PI * p) ** .9;
-        const signal = active ? audio.samples[Math.floor(p * (audio.samples.length - 1))] * 3.4
-          : .11 * Math.sin(p * 43 + layer * .8 + (reduceMotion ? 0 : time * .0013)) +
-            .13 * Math.sin(p * 13 - layer * .6) * Math.sin(p * 82 + layer * .5);
+        const shape = Math.sin(Math.PI * p) ** 1.35;
+        const phase = waveState.phase - layer * .29;
+        const curve = .72 * Math.sin(p * 13 - phase) + .28 * Math.sin(p * 22 + phase * .55);
+        const signal = waveState.energy * curve * (reduceMotion.matches ? .19 : .34);
         const x = w * p;
         const y = h * (.5 + shape * Math.max(-.46, Math.min(.46, signal * (1 + layer * .15))));
         if (i) ctx.lineTo(x, y);
@@ -477,55 +534,55 @@
     state.stage = 'archive';
     renderMap();
     const { body, title } = storyFrame({
-      kicker: 'THE ROOM ARCHIVE', heading: '留八秒给下一位。',
-      copy: '在展厅找一个位置。先听一会儿，再录一小段环境声。回到这里，给你的录音留一句提示。'
+      kicker: 'THE ROOM ARCHIVE', heading: 'Leave eight seconds for the next listener.',
+      copy: 'Find a spot in the room. Listen for a moment, then record eight seconds and leave a cue for the next listener.'
     });
     const form = element('form', 'archive-form');
     const zone = element('select');
     zone.id = 'archive-zone';
-    zone.setAttribute('aria-label', '录音区域');
+    zone.setAttribute('aria-label', 'Recording area');
     for (const item of zones) {
       const option = element('option', '', item.name);
-      option.value = item.name;
+      option.value = item.id;
       zone.append(option);
     }
     const note = element('input');
     note.type = 'text';
     note.maxLength = 80;
-    note.placeholder = '例如：听门合上以后';
-    note.setAttribute('aria-label', '给下一位的提示');
+    note.placeholder = 'For example: listen after the door closes';
+    note.setAttribute('aria-label', 'A cue for the next listener');
     const row = element('div', 'archive-row');
     row.append(zone, note);
-    const record = button('录制 8 秒', 'secondary', () => recordClip(record, save, preview, result));
+    const record = button('Record 8 seconds', 'secondary', () => recordClip(record, save, preview, result));
     const upload = element('input');
     upload.type = 'file';
     upload.accept = 'audio/*,.m4a,.mp3,.wav,.ogg,.webm';
-    upload.setAttribute('aria-label', '上传已录好的音频');
+    upload.setAttribute('aria-label', 'Upload an existing audio clip');
     upload.addEventListener('change', () => {
       const file = upload.files[0];
       if (file && file.size <= 5 * 1024 * 1024) {
         setDraft(file, preview, save);
-        result.textContent = '请先试听。建议只保留约八秒的环境声。';
+        result.textContent = 'Preview your clip before saving. Aim for about eight seconds.';
       } else if (file) {
         setDraft(null, preview, save);
-        result.textContent = '请选取小于 5 MB 的音频。';
+        result.textContent = 'Choose an audio file under 5 MB.';
       }
     });
     const preview = element('audio');
     preview.controls = true;
     preview.hidden = true;
-    preview.setAttribute('aria-label', '试听待提交录音');
+    preview.setAttribute('aria-label', 'Preview your recording');
     const consentLabel = element('label');
     const consent = element('input');
     consent.type = 'checkbox';
     consent.required = true;
-    consentLabel.append(consent, ' 我同意本次展览在这台装置上播放这段录音。');
-    const save = element('button', 'primary', '留给下一位');
+    consentLabel.append(consent, ' I agree to let visitors play this clip on this device during the exhibition.');
+    const save = element('button', 'primary', 'Leave this sound');
     save.type = 'submit';
     save.disabled = true;
     const result = element('p', 'prompt-status');
     result.setAttribute('role', 'status');
-    form.append(element('p', 'muted', '留给下一位的录音会保存在这台设备。请避开可辨认的私人对话。'), row, record, upload, preview, consentLabel, save, result);
+    form.append(element('p', 'muted', 'Clips stay in this browser. Avoid recording identifiable private conversations.'), row, record, upload, preview, consentLabel, save, result);
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!draft || !consent.checked) return;
@@ -539,15 +596,15 @@
         upload.value = '';
         consent.checked = false;
         setDraft(null, preview, save);
-        result.textContent = '已加入展厅声景。下一位可以在下面听到。';
+        result.textContent = 'Saved. The next listener can play it below.';
         renderClips();
       } catch {
         if (state.stage !== 'archive') return;
-        result.textContent = '保存失败，请检查浏览器存储设置后重试。';
+        result.textContent = 'Could not save the clip. Check your browser’s storage settings and try again.';
         save.disabled = false;
       }
     });
-    const clipsTitle = element('h4', '', '展厅里留下的声音');
+    const clipsTitle = element('h4', '', 'Sounds left by visitors');
     clipsTitle.id = 'clips-title';
     const clips = element('ul', 'clip-list');
     clips.id = 'clip-list';
@@ -569,7 +626,7 @@
 
   async function recordClip(button, save, preview, status) {
     if (!window.MediaRecorder) {
-      status.textContent = '这个浏览器暂时无法直接录音，可以上传已录好的文件。';
+      status.textContent = 'Recording is unavailable in this browser. You can upload an audio file.';
       return;
     }
     button.disabled = true;
@@ -590,20 +647,20 @@
         if (attempt !== state.attempt || state.stage !== 'archive') return;
         button.disabled = false;
         if (!chunks.length) {
-          status.textContent = '没有录到声音，请重试。';
+          status.textContent = 'No sound was recorded. Please try again.';
           return;
         }
         const blob = new Blob(chunks, { type: rec.mimeType || chunks[0].type });
         setDraft(blob, preview, save);
-        status.textContent = '录制完成。可以试听、重录或提交。';
+        status.textContent = 'Recording complete. Preview, record again or save.';
       };
       rec.start();
-      status.textContent = '录制中…八秒后自动结束。';
+      status.textContent = 'Recording… It will stop after eight seconds.';
       recordTimer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 8000);
     } catch {
       ownedStream?.getTracks().forEach(track => track.stop());
       if (attempt !== state.attempt) return;
-      status.textContent = '麦克风未连接。请检查权限，或上传已录好的文件。';
+      status.textContent = 'Could not access the microphone. Check permissions or upload an audio file.';
       button.disabled = false;
     }
   }
@@ -613,34 +670,64 @@
     if (!list) return;
     list.replaceChildren();
     const zone = state.activeZone;
-    $('clips-title').textContent = zone || '展厅里留下的声音';
+    $('clips-title').textContent = zones.find(item => item.id === zone)?.name || 'Sounds left by visitors';
     try {
       const clips = await archiveOperation('readonly', store => store.getAll());
       if (state.stage !== 'archive' || zone !== state.activeZone || !list.isConnected) return;
-      const visible = clips.filter(clip => !zone || clip.zone === zone).reverse();
-      if (!visible.length) list.append(element('li', '', '这一处还没有留下的录音。'));
+      const visible = clips.filter(clip => !zone || (legacyZoneIds[clip.zone] || clip.zone) === zone).reverse();
+      if (!visible.length) list.append(element('li', '', 'There are no recordings for this area yet.'));
       for (const clip of visible) {
         const row = element('li');
-        const time = new Date(clip.created).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-        row.append(element('span', '', clip.zone + ' · ' + time + (clip.note ? ' · ' + clip.note : '')));
-        row.append(button('播放 ▶', 'secondary', async event => {
+        const time = new Date(clip.created).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        const zoneId = legacyZoneIds[clip.zone] || clip.zone;
+        const label = zones.find(item => item.id === zoneId)?.name || 'Elsewhere';
+        row.append(element('span', '', label + ' · ' + time + (clip.note ? ' · ' + clip.note : '')));
+        const actions = element('div', 'recording-actions');
+        actions.append(button('Play ▶', 'secondary', async event => {
           const trigger = event.currentTarget;
           const player = $('archive-player');
           player.pause();
           if (archiveURL) URL.revokeObjectURL(archiveURL);
           archiveURL = URL.createObjectURL(clip.body);
+          archivePlayingId = clip.id;
           player.src = archiveURL;
           try {
             await player.play();
           } catch {
-            notify('这段录音无法播放。');
-            trigger.textContent = '无法播放';
+            notify('This recording could not play.');
+            trigger.textContent = 'Could not play';
           }
         }));
+        const remove = button('Delete', 'text-button', async () => {
+          const confirmation = $('delete-recording');
+          $('delete-description').textContent = label + ' · ' + time + '. This removes the clip from this browser.';
+          confirmation.returnValue = 'cancel';
+          confirmation.showModal();
+          await new Promise(resolve => confirmation.addEventListener('close', resolve, { once: true }));
+          if (confirmation.returnValue !== 'delete') return;
+          remove.disabled = true;
+          try {
+            await archiveOperation('readwrite', store => store.delete(clip.id));
+            if (archivePlayingId === clip.id) {
+              const player = $('archive-player');
+              player.pause();
+              player.removeAttribute('src');
+              if (archiveURL) URL.revokeObjectURL(archiveURL);
+              archiveURL = archivePlayingId = null;
+            }
+            renderClips();
+          } catch {
+            remove.textContent = 'Delete failed';
+            remove.disabled = false;
+          }
+        });
+        remove.setAttribute('aria-label', 'Delete recording: ' + label + ' · ' + time);
+        actions.append(remove);
+        row.append(actions);
         list.append(row);
       }
     } catch {
-      list.append(element('li', '', '当前浏览器无法读取展厅录音。'));
+      list.append(element('li', '', 'This browser could not read the room archive.'));
     }
   }
 
@@ -654,18 +741,19 @@
     if (archiveURL) URL.revokeObjectURL(archiveURL);
     if (draftURL) URL.revokeObjectURL(draftURL);
     archiveURL = draftURL = null;
+    archivePlayingId = null;
     draft = null;
     stopSource();
     audio.reset();
-    setMusic(.4);
-    audio.environmentLevel = .6;
-    $('environment-level').value = 60;
+    setMusic(initialMusic);
+    setSurroundings(initialSurroundings);
     Object.assign(state, { stage: 'welcome', mode: null, path: [], current: null, activeZone: null });
     $('story').replaceChildren();
-    for (const id of ['enter', 'demo', 'source-play', 'music-level', 'environment-level']) $(id).disabled = false;
-    setEntryLabel('开启现场聆听', '↗');
-    $('field-status').textContent = '现场声 · 待连接';
-    $('field-indicator').classList.remove('on');
+    for (const id of ['enter', 'demo', 'source-play', 'music-level', 'environment-level', 'stereo-test']) $(id).disabled = false;
+    setEntryLabel('Start listening', '↗');
+    $('mix-tip').hidden = false;
+    $('stereo-status').hidden = true;
+    $('stereo-guide').hidden = true;
     $('mic-status').textContent = '';
     $('demo').hidden = false;
     $('journey').hidden = true;
