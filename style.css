@@ -87,3 +87,19 @@ dialog{background:#141d24;color:var(--paper);border:1px solid var(--border);max-
 .map-body.room-map{aspect-ratio:3/2}.room-map .map-compass{display:none}.room-map .pin{background:#0b1116e6}
 
 .recording-actions{display:flex;flex:none;align-items:center;gap:9px}.recording-actions .text-button{color:#e4a58b;min-height:30px;padding:0 4px}.clip-list li>span{overflow-wrap:anywhere}#stereo-guide{margin-bottom:12px}
+
+body{min-height:100svh;display:flex;flex-direction:column}
+main{width:100%;flex:1 0 auto;display:flex;flex-direction:column}
+footer{flex:none;margin-top:auto}
+@media (max-width:680px){
+  .map-body{aspect-ratio:847/1094}
+  .pin{height:34px;min-width:34px;font-size:12px}
+  .preview{min-height:44px}
+  .story-actions .primary,.story-actions .secondary{min-height:44px}
+  .slider input{height:26px}
+  .audio-strip{gap:10px 12px}
+  .story-inner h3{font-size:26px}
+}
+@media (pointer:coarse){
+  .mode-nav a,.mode-nav button{padding:9px 0}
+}

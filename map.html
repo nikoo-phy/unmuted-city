@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>The Unmuted City — A Sound Map of Kennedy Town</title>
 <link rel="stylesheet" href="theme.css">
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font-family:var(--sans)}
   button{font-family:inherit;color:inherit}
-  #app{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 48% 45%,#16232b 0%,#0b1116 70%)}
+  #app{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:radial-gradient(circle at 48% 45%,#16232b 0%,#0b1116 70%)}
 
   /* ---------- Chrome ---------- */
   .masthead{position:absolute;z-index:12;top:32px;left:40px;pointer-events:none}
@@ -108,10 +108,11 @@
   @media (max-width:1100px){
     .masthead{top:20px;left:20px}.masthead h1{font-size:19px}
     .coord{top:22px;right:18px;font-size:7px}
-    .index{left:16px;top:auto;bottom:14px;transform:none;width:calc(100% - 32px)}
+    .index{left:12px;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:none;width:calc(100% - 24px)}
     .index-label,.footer,.hint{display:none}
-    .index-list{flex-direction:row;overflow-x:auto;border:0}
-    .index-item{min-width:124px;border:1px solid var(--line);padding:7px;margin-right:5px}
+    .index-list{flex-direction:row;overflow-x:auto;border:0;scroll-snap-type:x proximity;scrollbar-width:none;-ms-overflow-style:none;padding-inline:2px}
+    .index-list::-webkit-scrollbar{display:none}
+    .index-item{min-width:118px;border:1px solid var(--line);padding:8px;margin-right:6px;scroll-snap-align:start}
     .index-name{font-size:10px}.index-name small{font-size:7px}
     #mapFrame{left:50%!important;top:42%;height:50vh}
     body.panel-open #mapFrame{opacity:.25}
@@ -123,7 +124,25 @@
   [inert]{pointer-events:none}
   .marker:focus-visible,.index-item:focus-visible,.panel button:focus-visible{outline:1px solid var(--ember);outline-offset:4px}
   @media(max-width:1100px){.legacy-nav{left:20px;top:74px;gap:12px}}
-  @media(max-width:540px){.coord{display:none}#mapFrame{max-width:92vw;height:auto;width:min(92vw,38vh)}.legacy-nav{top:68px}}
+  @media(max-width:540px){
+    .coord{display:none}
+    .masthead h1{font-size:20px}
+    .legacy-nav{top:66px}
+    #mapFrame{top:47%;max-width:none;height:auto;width:min(92vw,calc((100svh - 260px) * .774))}
+    .marker{width:38px;height:38px;font-size:13px}
+    .panel{top:0;bottom:auto;height:100%;height:100dvh;border-top:0;border-left:0;width:100%}
+    .panel.open{transform:translateY(0)}
+    .panel-top{padding-top:calc(16px + env(safe-area-inset-top))}
+    .panel-body{padding:18px 20px 22px;display:flex;flex-direction:column}
+    .panel-body>.panel-title{order:1}
+    .panel-body>.panel-address{order:2}
+    .panel-body>.sound{order:3;margin-bottom:20px}
+    .panel-body>.photo{order:4}
+    .panel-body>.desc{order:5}
+    .photo img{max-height:32vh;width:100%;object-fit:cover}
+    .panel-nav{padding-bottom:env(safe-area-inset-bottom)}
+    .panel-nav button{padding:18px 16px;font-size:10px}
+  }
   @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
