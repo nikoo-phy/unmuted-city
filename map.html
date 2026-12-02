@@ -130,10 +130,17 @@
     .legacy-nav{top:66px}
     #mapFrame{top:47%;max-width:none;height:auto;width:min(92vw,calc((100svh - 260px) * .774))}
     .marker{width:38px;height:38px;font-size:13px}
+    .marker[data-point="2"]{margin-left:10px;margin-top:-7px}
+    .marker[data-point="10"]{margin-left:-10px;margin-top:7px}
+    .marker[data-point="8"]{margin-left:-6px;margin-top:11px}
+    .marker[data-point="9"]{margin-left:6px;margin-top:-11px}
+    .marker[data-point="5"]{margin-left:-5px;margin-top:7px}
+    .marker[data-point="6"]{margin-left:5px;margin-top:-7px}
     .panel{top:0;bottom:auto;height:100%;height:100dvh;border-top:0;border-left:0;width:100%}
     .panel.open{transform:translateY(0)}
     .panel-top{padding-top:calc(16px + env(safe-area-inset-top))}
     .panel-body{padding:18px 20px 22px;display:flex;flex-direction:column}
+    .panel-body>*{flex-shrink:0}
     .panel-body>.panel-title{order:1}
     .panel-body>.panel-address{order:2}
     .panel-body>.sound{order:3;margin-bottom:20px}
@@ -143,6 +150,7 @@
     .panel-nav{padding-bottom:env(safe-area-inset-bottom)}
     .panel-nav button{padding:18px 16px;font-size:10px}
   }
+  .wave{min-width:0}
   @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -187,8 +195,8 @@
         <div class="sound-head">
           <span>Listening Audio</span>
           <div class="ear-switch">
-            <button class="ear-btn" data-ear="left">Left ear</button>
-            <button class="ear-btn active" data-ear="right">Right ear</button>
+            <button class="ear-btn" data-ear="left" aria-pressed="false">Left ear</button>
+            <button class="ear-btn active" data-ear="right" aria-pressed="true">Right ear</button>
           </div>
         </div>
         <div class="play-row">
@@ -199,7 +207,7 @@
           <span style="font-size:8px;letter-spacing:.2em;color:var(--paper-dim)">VOL</span>
           <input aria-label="Volume" class="vol" id="vol" type="range" min="0" max="100" value="80">
         </div>
-        <p class="sound-note">Wear only one earbud. The other ear stays open to the city. The sound is routed to the side you choose.</p>
+        <p class="sound-note">Choose which ear hears this sound. Keep both earbuds in to test the channels, or leave the other ear open to the city.</p>
         <div class="sound-status" id="pStatus" role="status">Ready to play</div>
       </div>
     </div>
@@ -268,24 +276,45 @@ const POINTS = [
 const markersEl=document.getElementById('markers');
 const indexList=document.getElementById('indexList');
 const panel=document.getElementById('panel');
+const panelBody=panel.querySelector('.panel-body');
+const mobilePanel=matchMedia('(max-width:540px)');
+const mapControls=[document.getElementById('mapFrame'),document.querySelector('.legacy-nav'),document.querySelector('.index')];
 let current=-1;
+let pointTrigger=null;
+
+function updatePanelAccess(){
+  const modal=mobilePanel.matches && current>=0;
+  for(const control of mapControls) control.inert=modal;
+  if(modal){
+    panel.setAttribute('role','dialog');
+    panel.setAttribute('aria-modal','true');
+    panel.setAttribute('aria-labelledby','pTitle');
+  } else {
+    panel.removeAttribute('role');
+    panel.removeAttribute('aria-modal');
+    panel.removeAttribute('aria-labelledby');
+  }
+}
+mobilePanel.addEventListener('change',updatePanelAccess);
 
 POINTS.forEach(p=>{
   const m=document.createElement('button');
   m.className='marker'; m.style.left=p.x+'%'; m.style.top=p.y+'%'; m.textContent=p.n;
+  m.dataset.point=p.n;
   m.setAttribute('aria-label','Point '+p.n+': '+p.place);
-  m.addEventListener('click',()=>select(p.n-1,true));
+  m.addEventListener('click',()=>select(p.n-1,m));
   markersEl.appendChild(m);
 
   const b=document.createElement('button');
   b.className='index-item';
   b.innerHTML='<span class="index-num">'+String(p.n).padStart(2,'0')+'</span><span class="index-name">'+p.place+'<small>'+p.sub+'</small></span><span class="index-arrow">↗</span>';
-  b.addEventListener('click',()=>select(p.n-1,true));
+  b.addEventListener('click',()=>select(p.n-1,b));
   indexList.appendChild(b);
 });
 
-function select(i,autoplay){
+function select(i,trigger){
   stopSound();
+  if(trigger) pointTrigger=trigger;
   current=i;
   const p=POINTS[i];
   document.getElementById('pEyebrow').textContent='Listening Point '+String(p.n).padStart(2,'0')+' / '+String(POINTS.length).padStart(2,'0');
@@ -296,25 +325,29 @@ function select(i,autoplay){
   document.querySelectorAll('.index-item').forEach((el,k)=>el.classList.toggle('active',k===i));
   document.querySelectorAll('.marker').forEach((el,k)=>el.classList.toggle('active',k===i));
   panel.classList.add('open'); panel.inert=false; panel.setAttribute('aria-hidden','false');
+  panelBody.scrollTop=0;
+  updatePanelAccess();
   document.body.classList.add('panel-open');
   document.getElementById('hint').classList.add('gone');
   loadAudio(p.sound);
   document.getElementById('closeBtn').focus({preventScroll:true});
 }
 function closePanel(){
-  const activeMarker = markersEl.children[current];
+  const previousTrigger=pointTrigger || markersEl.children[current];
   stopSound();
   panel.classList.remove('open'); panel.inert=true; panel.setAttribute('aria-hidden','true');
   document.body.classList.remove('panel-open'); current=-1;
+  updatePanelAccess();
   document.querySelectorAll('.index-item').forEach(el=>el.classList.remove('active'));
   document.querySelectorAll('.marker').forEach(el=>el.classList.remove('active'));
   document.getElementById('hint').classList.remove('gone');
-  activeMarker?.focus({preventScroll:true});
+  previousTrigger?.focus({preventScroll:true});
+  pointTrigger=null;
 }
 document.getElementById('closeBtn').addEventListener('click',closePanel);
 document.addEventListener('keydown',event=>{ if(event.key==='Escape' && current>=0) closePanel(); });
-document.getElementById('prevBtn').addEventListener('click',()=>select((current-1+POINTS.length)%POINTS.length,true));
-document.getElementById('nextBtn').addEventListener('click',()=>select((current+1)%POINTS.length,true));
+document.getElementById('prevBtn').addEventListener('click',()=>select((current-1+POINTS.length)%POINTS.length));
+document.getElementById('nextBtn').addEventListener('click',()=>select((current+1)%POINTS.length));
 
 const playBtn=document.getElementById('playBtn');
 const vol=document.getElementById('vol');
@@ -322,6 +355,7 @@ const canvas=document.getElementById('wave');
 const wctx=canvas.getContext('2d');
 let actx=null, srcNode=null, analyser=null, earGains=null, gainNode=null;
 let playing=false, lastEar='right', currentId=null, buffers={};
+let starting=false, playbackRequest=0, waveFrame=0;
 
 function setStatus(t){ document.getElementById('pStatus').textContent=t; }
 function setEar(e){
@@ -333,12 +367,22 @@ function ensureAudio(){
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC){ setStatus('Audio not supported in this browser'); return false; }
   actx=new AC();
+  actx.addEventListener('statechange',()=>{
+    if(playing && actx.state!=='running'){
+      stopSound();
+      setStatus('Paused');
+    }
+  });
   analyser=actx.createAnalyser(); analyser.fftSize=256;
   gainNode=actx.createGain(); gainNode.gain.value=Number(vol.value)/100;
   gainNode.channelCount=1;
   gainNode.channelCountMode='explicit';
   const output=actx.createChannelMerger(2);
-  if(actx.destination.maxChannelCount>=2) actx.destination.channelCount=2;
+  try {
+    if(actx.destination.maxChannelCount>=2) actx.destination.channelCount=2;
+  } catch {
+    // Some mobile browsers manage the output format for the active device.
+  }
   analyser.connect(gainNode);
   earGains=['left','right'].map((ear,index)=>{
     const gain=actx.createGain();
@@ -353,7 +397,6 @@ function readyStatus(scene){
   return scene.authentic ? 'Field recording ready · press play' : 'Demo soundscape ready · press play';
 }
 async function loadAudio(id){
-  stopSound();
   currentId=id;
   playBtn.disabled=true;
   if(!ensureAudio()) return;
@@ -368,34 +411,58 @@ async function loadAudio(id){
     if(currentId===id) setStatus('Sound unavailable');
   }
 }
-function playSound(){
-  if(!currentId || playing) return;
+async function playSound(){
+  if(!currentId || playing || starting) return;
   if(!ensureAudio()) return;
   if(!buffers[currentId]){ setStatus('No audio loaded'); return; }
-  if(actx.state==='suspended') actx.resume();
-  srcNode=actx.createBufferSource();
-  srcNode.buffer=buffers[currentId].buffer;
-  srcNode.loop=true;
-  srcNode.connect(analyser);
-  srcNode.start();
-  playing=true; playBtn.classList.add('playing');
-  setStatus((buffers[currentId].authentic ? 'Field recording' : 'Demo soundscape')+' · '+lastEar+' ear only');
-  drawWave();
+  const turn=++playbackRequest;
+  const scene=buffers[currentId];
+  starting=true;
+  playBtn.setAttribute('aria-label','Cancel playback');
+  setStatus('Starting sound…');
+  try {
+    if(actx.state!=='running') await actx.resume();
+    if(turn!==playbackRequest) return;
+    if(actx.state!=='running') throw new Error('Audio remains paused');
+    srcNode=actx.createBufferSource();
+    srcNode.buffer=scene.buffer;
+    srcNode.loop=true;
+    srcNode.connect(analyser);
+    srcNode.start();
+    playing=true;
+    playBtn.classList.add('playing');
+    playBtn.setAttribute('aria-label','Pause sound');
+    setStatus((scene.authentic ? 'Field recording' : 'Demo soundscape')+' · '+lastEar+' ear only');
+    drawWave();
+  } catch {
+    if(turn!==playbackRequest) return;
+    stopSound();
+    setStatus('Could not start audio. Tap play to try again.');
+  } finally {
+    if(turn===playbackRequest) starting=false;
+  }
 }
 function stopSound(){
+  playbackRequest++;
+  starting=false;
   if(srcNode){ try{srcNode.stop();}catch(e){} try{srcNode.disconnect();}catch(e){} srcNode=null; }
   playing=false; playBtn.classList.remove('playing');
+  playBtn.setAttribute('aria-label','Play sound');
+  cancelAnimationFrame(waveFrame);
   drawIdle();
 }
 function toggleAudio(){
   if(current<0) return;
-  if(playing){ stopSound(); setStatus('Paused'); }
+  if(playing || starting){ stopSound(); setStatus('Paused'); }
   else playSound();
 }
 playBtn.addEventListener('click',toggleAudio);
 vol.addEventListener('input',()=>{ if(gainNode) gainNode.gain.value=Number(vol.value)/100; });
 document.querySelectorAll('.ear-btn').forEach(b=>b.addEventListener('click',()=>{
-  document.querySelectorAll('.ear-btn').forEach(x=>x.classList.toggle('active',x===b));
+  document.querySelectorAll('.ear-btn').forEach(x=>{
+    x.classList.toggle('active',x===b);
+    x.setAttribute('aria-pressed',String(x===b));
+  });
   setEar(b.dataset.ear);
   if(playing) setStatus((buffers[currentId].authentic ? 'Field recording' : 'Demo soundscape')+' · '+lastEar+' ear only');
 }));
@@ -412,7 +479,7 @@ function drawWave(){
     wctx.fillStyle=i%2?'rgba(143,188,184,.75)':'rgba(217,114,69,.85)';
     wctx.fillRect(i*(bw+gap),h-bh,bw,bh);
   }
-  requestAnimationFrame(drawWave);
+  waveFrame=requestAnimationFrame(drawWave);
 }
 function drawIdle(){
   const w=canvas.width,h=canvas.height; wctx.clearRect(0,0,w,h);
@@ -422,6 +489,12 @@ function drawIdle(){
 }
 window.addEventListener('load',drawIdle);
 window.addEventListener('pagehide',()=>{ stopSound(); if(current>=0 && buffers[currentId]) setStatus(readyStatus(buffers[currentId])); });
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden && (playing || starting)){
+    stopSound();
+    setStatus('Paused');
+  }
+});
 </script>
 </body>
 </html>

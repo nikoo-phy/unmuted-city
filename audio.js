@@ -43,7 +43,11 @@
       this.openingSamples = new Float32Array(this.openingAnalyser.fftSize);
 
       const stereo = this.stereo = ctx.createChannelMerger(2);
-      if (ctx.destination.maxChannelCount >= 2) ctx.destination.channelCount = 2;
+      try {
+        if (ctx.destination.maxChannelCount >= 2) ctx.destination.channelCount = 2;
+      } catch {
+        // Some mobile browsers manage the output format for the active device.
+      }
       this.left.connect(stereo, 0, 0);
       this.right.connect(stereo, 0, 1);
       this.liveGain.connect(this.right);
@@ -56,7 +60,7 @@
       music.start();
       this.levels();
     }
-    await this.context.resume();
+    if (this.context.state !== 'running') await this.context.resume();
   };
 
   audio.connectMic = async function () {
@@ -196,9 +200,10 @@
   }
 
   audio.play = async function (id, duration, onFinished) {
-    await this.start();
     this.stop();
     const turn = this.sequence;
+    await this.start();
+    if (this.sequence !== turn) return { interrupted: true };
     this.playing = id;
     if (id === 'live' && this.stream?.getAudioTracks().some(track => track.readyState === 'live')) {
       this.liveGain.gain.setTargetAtTime(.82, this.context.currentTime, .05);
@@ -217,9 +222,9 @@
     envelope.gain.setValueAtTime(1, ctx.currentTime + Math.max(.1, length - .14));
     envelope.gain.linearRampToValueAtTime(0, ctx.currentTime + length);
     source.onended = () => {
-      if (this.sequence !== turn) return;
       source.disconnect();
       envelope.disconnect();
+      if (this.sequence !== turn) return;
       this.source = null;
       this.playing = null;
       onFinished?.();
